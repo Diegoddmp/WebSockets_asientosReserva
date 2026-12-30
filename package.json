@@ -4,7 +4,7 @@
   "description": "Reserva de asientos de cine en tiempo real con WebSockets: sincronización entre clientes, reservas temporales y panel de administrador protegido",
   "keywords": [],
   "license": "ISC",
-  "author": "Naomi Obando",
+  "author": "Diego Mosquera",
   "type": "commonjs",
   "main": "server.js",
   "scripts": {

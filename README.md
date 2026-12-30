@@ -70,4 +70,4 @@ Medidas adicionales:
 
 ## Autoría
 
-Proyecto académico basado en un laboratorio de WebSockets. El archivo `package.json` original registra como autora a Naomi Obando.
+Desarrollado por Diego Mosquera como proyecto académico sobre WebSockets. Las mejoras de seguridad, las pruebas y la documentación se hicieron con apoyo de IA.
