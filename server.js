@@ -1,12 +1,28 @@
 
 const express = require('express');
+const crypto = require('crypto');
 const http = require('http');
 const path = require('path');
 const socketIO = require('socket.io');
 
+const MAX_INTENTOS = 5;            // Intentos fallidos permitidos por IP
+const VENTANA_INTENTOS = 60000;    // ...en este tiempo (ms)
+
+// Comparar claves en tiempo constante: el tiempo de respuesta no revela
+// cuántos caracteres son correctos
+function clavesIguales(recibida, esperada) {
+    const hash = (texto) => crypto.createHash('sha256').update(texto).digest();
+    return crypto.timingSafeEqual(hash(recibida), hash(esperada));
+}
+
+function crearServidor({ adminToken = '', tiempoReserva = 60000 } = {}) {
+
 const app = express();
 const server = http.createServer(app);
 const io = socketIO(server);
+
+// Canal exclusivo del administrador, separado del canal público
+const adminIO = io.of('/admin');
 
 // Servir archivos estáticos
 app.use(express.static(path.join(__dirname, 'public')));
@@ -28,9 +44,17 @@ const precios = { A: 6, B: 5, C: 4 };
     }
 });
 
-// Actualizar el panel de administrador
+// Lo que ve el público: sin el nombre de quien reservó o compró
+function vistaPublica() {
+    return Object.fromEntries(
+        Object.entries(seats).map(([id, { status, ownerId, expireAt, price }]) =>
+            [id, { status, ownerId, expireAt, price }])
+    );
+}
+
+// Actualizar el panel de administrador (solo lo recibe el canal /admin)
 function updateAdmin() {
-    io.emit('adminState', seats);
+    adminIO.emit('adminState', seats);
 }
 
 // Liberar un asiento
@@ -59,10 +83,7 @@ io.on('connection', (socket) => {
     console.log('Usuario conectado:', socket.id);
 
     // Enviar estado inicial
-    socket.emit('init', seats);
-
-    // Enviar estado inicial al administrador
-    socket.emit('adminState', seats);
+    socket.emit('init', vistaPublica());
 
     // Registrar usuario
     socket.on('register', (username) => {
@@ -90,14 +111,13 @@ io.on('connection', (socket) => {
         seat.status = 'reserved';
         seat.user = socket.username;
         seat.ownerId = socket.id;
-        seat.expireAt = Date.now() + 60000;
+        seat.expireAt = Date.now() + tiempoReserva;
 
         const expireAt = seat.expireAt;
 
         // Notificar a todos los clientes
         io.emit('reserve', {
             seatId,
-            user: seat.user,
             ownerId: socket.id,
             expireAt
         });
@@ -105,7 +125,7 @@ io.on('connection', (socket) => {
         // Actualizar administrador en tiempo real
         updateAdmin();
 
-        // Liberación automática después de 60 segundos
+        // Liberación automática al vencer la reserva
         setTimeout(() => {
 
             const actual = seats[seatId];
@@ -117,7 +137,7 @@ io.on('connection', (socket) => {
                 liberarAsiento(seatId);
             }
 
-        }, 60000);
+        }, tiempoReserva).unref();
     });
 
     // Liberar un asiento manualmente
@@ -172,10 +192,7 @@ io.on('connection', (socket) => {
             seat.expireAt = 0;
             seat.ownerId = null;
 
-            io.emit('buy', {
-                seatId,
-                user: seat.user
-            });
+            io.emit('buy', { seatId });
         });
 
         // Actualizar administrador después de comprar
@@ -185,6 +202,65 @@ io.on('connection', (socket) => {
             `${socket.username} compró: ${ids.join(', ')}`
         );
     });
+
+    // Desconexión de clientes
+    socket.on('disconnect', () => {
+
+        Object.keys(seats).forEach(seatId => {
+
+            const seat = seats[seatId];
+
+            if (seat.status === 'reserved' &&
+                seat.ownerId === socket.id) {
+
+                liberarAsiento(seatId);
+            }
+        });
+
+        console.log('Usuario desconectado:', socket.id);
+    });
+});
+
+// Intentos fallidos de acceso al panel, por IP
+const intentos = new Map();
+
+// Control de acceso: se ejecuta antes de aceptar una conexión en /admin
+adminIO.use((socket, next) => {
+
+    const ip = socket.handshake.address;
+    const ahora = Date.now();
+
+    let registro = intentos.get(ip);
+
+    if (!registro || ahora >= registro.hasta) {
+        registro = { fallos: 0, hasta: ahora + VENTANA_INTENTOS };
+    }
+
+    if (registro.fallos >= MAX_INTENTOS) {
+        return next(new Error('Demasiados intentos. Espere un minuto'));
+    }
+
+    const token = socket.handshake.auth.token;
+
+    // Sin ADMIN_TOKEN configurado, el panel queda cerrado
+    if (!adminToken || typeof token !== 'string' ||
+        !clavesIguales(token, adminToken)) {
+
+        registro.fallos++;
+        intentos.set(ip, registro);
+        console.warn('Acceso al panel rechazado desde', ip);
+
+        return next(new Error('Clave de administrador incorrecta'));
+    }
+
+    intentos.delete(ip);
+    next();
+});
+
+adminIO.on('connection', (socket) => {
+
+    // Enviar estado inicial al administrador
+    socket.emit('adminState', seats);
 
     // ADMINISTRADOR: Liberar todas las reservas
     socket.on('adminReleaseAll', () => {
@@ -219,35 +295,30 @@ io.on('connection', (socket) => {
         });
 
         // Notificar a todos los clientes
-        io.emit('resetSeats', seats);
+        io.emit('init', vistaPublica());
 
         // Actualizar administrador
         updateAdmin();
 
         console.log('Administrador reseteó los asientos');
     });
-
-    // Desconexión de clientes
-    socket.on('disconnect', () => {
-
-        Object.keys(seats).forEach(seatId => {
-
-            const seat = seats[seatId];
-
-            if (seat.status === 'reserved' &&
-                seat.ownerId === socket.id) {
-
-                liberarAsiento(seatId);
-            }
-        });
-
-        console.log('Usuario desconectado:', socket.id);
-    });
 });
+
+return { server, io };
+}
 
 // Iniciar servidor
-const PORT = 4000;
+if (require.main === module) {
+    const PORT = process.env.PORT || 4000;
+    const adminToken = process.env.ADMIN_TOKEN || '';
 
-server.listen(PORT, () => {
-    console.log(`Servidor activo en http://localhost:${PORT}`);
-});
+    if (!adminToken) {
+        console.warn('ADMIN_TOKEN no está configurado: el panel de administrador queda cerrado');
+    }
+
+    crearServidor({ adminToken }).server.listen(PORT, () => {
+        console.log(`Servidor activo en http://localhost:${PORT}`);
+    });
+}
+
+module.exports = { crearServidor };

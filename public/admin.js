@@ -1,6 +1,33 @@
 
 // Panel de administrador - WebSockets
-const socket = io();
+// Se conecta al canal /admin solo cuando se envía la clave
+const socket = io('/admin', { autoConnect: false });
+
+const loginForm = document.getElementById('loginForm');
+const tokenInput = document.getElementById('tokenInput');
+const loginError = document.getElementById('loginError');
+const panel = document.getElementById('panel');
+
+loginForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    loginError.innerText = '';
+    socket.auth = { token: tokenInput.value };
+    socket.disconnect().connect();
+});
+
+// Clave correcta: mostrar el panel
+socket.on('connect', () => {
+    tokenInput.value = '';
+    loginForm.hidden = true;
+    panel.hidden = false;
+});
+
+// Clave incorrecta, demasiados intentos o servidor caído
+socket.on('connect_error', (error) => {
+    loginError.innerText = error.message;
+    loginForm.hidden = false;
+    panel.hidden = true;
+});
 
 // Elementos HTML
 const seating = document.getElementById('seating');

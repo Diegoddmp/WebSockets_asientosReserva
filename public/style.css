@@ -195,3 +195,23 @@ body:has(.admin-stats) .seat {
     color: #198754;
     font-size: 24px;
 }
+
+/* Acceso al panel de administrador */
+#tokenInput,
+#loginForm button {
+    padding: 10px;
+    font-size: 16px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+}
+
+#loginForm button {
+    background-color: #3841bd;
+    color: white;
+    cursor: pointer;
+}
+
+#loginError {
+    color: #b91c1c;
+    min-height: 1.2em;
+}

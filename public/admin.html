@@ -13,6 +13,14 @@
     <h1>PANEL DE ADMINISTRADOR - CINE</h1>
     <p>Control de asientos en tiempo real</p>
 
+    <form id="loginForm">
+        <input type="password" id="tokenInput" placeholder="Clave de administrador"
+               autocomplete="current-password" required>
+        <button type="submit">Entrar</button>
+        <p id="loginError" role="alert"></p>
+    </form>
+
+    <div id="panel" hidden>
     <div class="admin-stats">
         <div class="stat">
             <h3>Disponibles</h3>
@@ -48,6 +56,7 @@
         <button id="resetAllBtn">
             Resetear Asientos
         </button>
+    </div>
     </div>
 
     <p>
