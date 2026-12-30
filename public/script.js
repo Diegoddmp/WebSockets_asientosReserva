@@ -11,6 +11,7 @@ const selectedList = document.getElementById('selectedList'); // Lista de factur
 const totalPriceEl = document.getElementById('totalPrice');   // Total de factura
 
 const selectedSeats = new Set(); // Conjunto para almacenar los asientos seleccionados
+let localSeatsData = {}; // Estado de los asientos recibido del servidor
 let timerInterval = null; // Variable para almacenar el intervalo del temporizador
 let reservationEndTime = 0; // Variable para almacenar el tiempo de finalización de la reserva
 
@@ -146,18 +147,37 @@ socket.on('init', (serverSeats) => {
                 seat.classList.add('reserved-other');
             }
 
-            seat.title = `Reservado por: ${info.user}`;
+            seat.title = 'Reservado';
         }
 
         if (info.status === 'sold') {
             seat.classList.add('sold');
-            seat.title = `Comprado por: ${info.user}`;
+            seat.title = 'Vendido';
+        }
+
+        // Si el administrador liberó o reseteó, quitar lo que ya no es mío
+        if (info.status !== 'reserved' || info.ownerId !== socket.id) {
+            selectedSeats.delete(id);
         }
     });
+
+    updateInvoice();
+
+    if (selectedSeats.size === 0) {
+        stopTimer();
+    }
+});
+
+//el servidor rechazó la reserva: deshacer la selección local
+socket.on('reservationError', ({ seatId, message }) => {
+    selectedSeats.delete(seatId);
+    document.getElementById(seatId)?.classList.remove('reserved');
+    updateInvoice();
+    alert(message);
 });
 
 //cuando un asiento es reservado por otro cliente
-socket.on('reserve', ({ seatId, user, ownerId, expireAt }) => {
+socket.on('reserve', ({ seatId, ownerId, expireAt }) => {
     const seat = document.getElementById(seatId);
     if (!seat) return;
 
@@ -177,7 +197,7 @@ socket.on('reserve', ({ seatId, user, ownerId, expireAt }) => {
         updateInvoice();
     }
 
-    seat.title = `Reservado por: ${user}`;
+    seat.title = 'Reservado';
 });
 //cuando un asiento es liberado por otro client
 socket.on('release', (seatId) => {
@@ -202,7 +222,7 @@ socket.on('buy', (data) => {
     if (!seat) return;
        seat.classList.remove('reserved-other', 'reserved');
     seat.classList.add('sold');
-    seat.title = `Ocupado por: ${data.user}`; // Tooltip actualizado
+    seat.title = 'Vendido'; // Tooltip actualizado
 
     selectedSeats.delete(data.seatId);
     updateInvoice();
